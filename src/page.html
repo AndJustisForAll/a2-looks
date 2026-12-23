@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root { --name: #8cb2b6; --white: #f1f0ec; --teal: #2aa0a0; --gold: #d9c8a4; --bad: #ff7b7b; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; color: var(--white); font: 600 15px "Open Sans", "Segoe UI", sans-serif;
+  background: radial-gradient(ellipse 60% 80% at 50% 50%, #16224a, #060812 75%) fixed #060812; }
+h1, h2 { font-family: Constantia, Georgia, serif; font-weight: 600; margin: 0; }
+header { position: sticky; top: 0; z-index: 2; height: 105px; background: #05070fe6; border-bottom: 1px solid #2d323e; }
+h1 { position: absolute; left: 66px; top: 24px; font-size: 27px; }
+nav { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
+.tabs { display: flex; }
+nav button { width: 170px; height: 52px; border: 0; background: none; color: #8d9096; font: 700 16px "Open Sans", "Segoe UI", sans-serif;
+  cursor: pointer; border-bottom: 3px solid transparent; }
+nav button:hover, nav button:focus-visible { color: #fff; outline: none; }
+nav button.empty { color: #50545c; }
+nav button.open { color: #fff; border-image: linear-gradient(90deg, transparent, #b4ccff 30% 70%, transparent) 1;
+  background: radial-gradient(ellipse 60% 60% at 50% 100%, #6f8fd866, transparent); }
+main { display: grid; grid-template-columns: 330px 1fr 560px; align-items: start; }
+.panel { padding: 30px 32px 60px; background: #05070fb3; min-height: calc(100vh - 105px); }
+#left { padding-left: 62px; padding-right: 24px; }
+.about { padding: 40px; text-align: center; color: #aab0bd; font-weight: 400; }
+.preview { display: none; width: 100%; max-width: 640px; margin: 18px auto 0;
+  mask-image: linear-gradient(#0000, #000 8% 88%, #0000), linear-gradient(90deg, #0000, #000 14% 86%, #0000); mask-composite: intersect; }
+.preview.open { display: block; }
+.about b { display: block; color: var(--white); font: 600 34px Constantia, Georgia, serif; }
+.about ul { display: inline-block; text-align: left; color: var(--bad); margin: 8px 0; }
+.page { display: none; } .page.open { display: block; }
+.beside { display: grid; grid-template-columns: 64px 396px; gap: 32px; }
+.beside + section { margin-top: 26px; }
+.column button, .across button { position: relative; padding: 0; border: 0; background: none; cursor: pointer; }
+.column button { display: block; width: 64px; height: 64px; margin-bottom: 4px; border: 2px solid #2c2d32; border-radius: 4px; background: #131417; }
+.column img { display: block; width: 60px; height: 60px; border-radius: 2px; }
+.column button.open { border-color: #9fe3e6; box-shadow: 0 0 9px #4fb9c466; }
+.across { display: flex; border-bottom: 1px solid #2d323e; margin-bottom: 18px; }
+.across button { flex: 1; height: 54px; border-bottom: 2px solid transparent; }
+.across img { display: block; width: 48px; height: 48px; margin: 0 auto; mix-blend-mode: screen;
+  mask-image: radial-gradient(circle, #000 50%, transparent 70%); }
+.across button.open { border-image: linear-gradient(90deg, transparent, #dfe6ff 30% 70%, transparent) 1;
+  background: radial-gradient(ellipse 50% 80% at 50% 100%, #4c5a94aa, transparent); }
+.menu button.open img { filter: brightness(1.7); }
+.menu button.empty img { opacity: .4; }
+.menu em { position: absolute; left: 60%; bottom: 60%; z-index: 1; padding: 8px 12px; white-space: nowrap; pointer-events: none; opacity: 0;
+  color: var(--white); background: #1f2731; border: 1px solid #434c58; font: 600 15px "Open Sans", "Segoe UI", sans-serif; }
+.across button:last-child em { left: auto; right: 40%; }
+.menu button:hover em, .menu button:focus-visible em { opacity: 1; }
+h3 { margin: 0 0 14px; color: #8d9096; font-size: 14px; }
+.ticks { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 0; margin: 2px 0 14px 4px; }
+.ticks span { display: flex; align-items: center; gap: 9px; color: #5b5e64; }
+.ticks span::before { content: ""; width: 18px; height: 18px; border: 2px solid #5b6470; border-radius: 2px; background: #0c1014; }
+.ticks .on { color: var(--white); }
+.ticks .on::before { background: linear-gradient(#f5efe0, #f5efe0) center / 7px 7px no-repeat #0c1014; }
+section { margin-bottom: 26px; }
+h2 { font-size: 19px; margin: 0 0 8px; position: relative; }
+h2::before { content: "\2726"; position: absolute; left: -17px; top: 5px; font-size: 10px; }
+.row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: 34px; }
+.row > span { color: var(--name); font-size: 16px; }
+.row > output { font-size: 17px; }
+.grid { display: block; margin: 8px calc(50% - 101px) 0; overflow: visible; }
+.xy { width: 100%; text-align: center; margin: 8px 0 14px; font-size: 17px; }
+.color { display: flex; align-items: center; }
+.color i { width: 22px; height: 22px; margin-right: 10px; border: 1px solid #55585f; }
+.color output { user-select: all; } .color small { color: #8d9096; font-weight: 400; margin: 0 0 0 4px; }
+.color small + output { margin-left: 12px; }
+.hsb { width: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 0 0 10px; }
+.hsb small { color: #8d9096; margin-left: 10px; } .hsb output { min-width: 46px; padding: 1px 6px; text-align: center; background: #14161c; }
+.row > output small { color: #8d9096; font-weight: 400; font-size: 13px; margin-right: 10px; }
+.pick { display: grid; grid-template-columns: repeat(5, 74px); justify-content: space-between; width: 100%; margin: 6px 0 14px; }
+.pick i, .pick b { height: 86px; background: #1b1c20; border: 1px solid #2c2d32; border-radius: 3px; }
+.pick b { border: 2px solid #c4f3f5; overflow: hidden; background: #2a2b30; }
+.pick img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.bad > span, .bad output, .bad .xy, .bad .on { color: var(--bad); }
+.why { width: 100%; color: var(--bad); font-weight: 400; font-size: 13px; margin: 0 0 8px; }
+.off { opacity: .5; } .off:hover { opacity: .85; }
+.note { margin: 2px 0 6px; color: #7d828c; font-weight: 400; font-size: 13px; }
+.none { color: #7d828c; font-weight: 400; }
+@media (max-width: 1150px) { main { grid-template-columns: 1fr; } .panel { min-height: 0; padding: 24px 40px; } .about { grid-row: 1; padding: 20px; }
+  nav button { width: 19vw; font-size: 14px; } h1 { left: 24px; top: 12px; font-size: 22px; } .row { max-width: 396px; } }
+</style>
+</head>
+<body>
+<header><h1>Customization</h1><nav>{{tabs}}</nav></header>
+<main>
+<div class="panel" id="left">{{left}}</div>
+<div class="about">{{about}}</div>
+<div class="panel" id="right">{{right}}</div>
+</main>
+<script>
+const preview = () => {
+  const tab = document.querySelector("nav button.open").getAttribute("aria-label");
+  document.querySelectorAll(".preview").forEach(p => p.classList.toggle("open", p.dataset.tabs.includes(tab)));
+};
+preview();
+document.querySelectorAll(".menu").forEach(menu => {
+  // The tabs' pages are in the right-hand panel, the others' come right after the icons.
+  const pages = menu.closest("nav") ? document.querySelector("#right > .pages") : menu.nextElementSibling;
+  [...menu.children].forEach((button, i) => button.onclick = () => {
+    for (const group of [menu, pages]) [...group.children].forEach((o, j) => o.classList.toggle("open", i === j));
+    if (menu.closest("nav")) { preview(); scrollTo(0, 0); }
+  });
+});
+</script>
+<script type="application/json" id="look">{{data}}</script>
+</body>
+</html>
