@@ -1,6 +1,6 @@
 [package]
 name = "a2look"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "Saves AION 2's character customization settings to a page that looks like the game"

@@ -59,12 +59,16 @@ It has been used on one 7680x2160 screen. Other sizes are tested with drawn and 
 
 ## Get it
 
-There's no ready-made download yet, so you have to build it:
+1. Download the zip from the [newest release](https://github.com/AndJustisForAll/a2-looks/releases/latest) and unpack it.
+2. Start `a2look.exe`. There's nothing to install.
 
-1. Install [Rust](https://rustup.rs).
-2. Download this project (**Code > Download ZIP**) and unpack it.
-3. Open a terminal in that folder and run `cargo build --release`.
-4. Start `target\release\a2look.exe`.
+**Windows may say it's from an unknown publisher.** That's because the program isn't signed, which costs money. Click **More info > Run anyway** if you trust it. Each release lists a checksum, so you can check that your download is the real one. Only download a2look from this page.
+
+**If it says `VCRUNTIME140.dll` or `MSVCP140.dll` is missing,** install [Microsoft's Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). Most gaming PCs already have it.
+
+### Build it yourself
+
+Install [Rust](https://rustup.rs), download this project (**Code > Download ZIP**), and run `cargo build --release` in its folder. The program is then `target\release\a2look.exe`.
 
 ## Help out
 
