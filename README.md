@@ -66,9 +66,37 @@ It has been used on one 7680x2160 screen. Other sizes are tested with drawn and 
 
 **If it says `VCRUNTIME140.dll` or `MSVCP140.dll` is missing,** install [Microsoft's Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). Most gaming PCs already have it.
 
-### Build it yourself
+## Build it yourself
 
-Install [Rust](https://rustup.rs), download this project (**Code > Download ZIP**), and run `cargo build --release` in its folder. The program is then `target\release\a2look.exe`.
+You don't need to know how to program. You need Windows 10 or 11, an internet connection and several GB of free space.
+
+1. **Install Microsoft's C++ tools.** Get the [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), and tick **Desktop development with C++** when it asks what to install. Skip this if you already have Visual Studio with that option.
+2. **Install Rust** from [rustup.rs](https://rustup.rs). The standard choices are fine. If you already have it, run `rustup update`: it has to be version 1.95 or newer.
+3. **Get the code.** Click **Code > Download ZIP** at the top of this page and unpack it. Or, with git:
+
+   ```
+   git clone https://github.com/AndJustisForAll/a2-looks.git
+   ```
+
+4. **Open a terminal in that folder.** In File Explorer, open the folder that has `Cargo.toml` in it, type `powershell` in the address bar and press Enter.
+5. **Build it:**
+
+   ```
+   cargo build --release
+   ```
+
+   The first time, this downloads the libraries it uses and takes a few minutes. After a change it's much faster.
+6. **Start it.** The program is `target\release\a2look.exe`. You can copy that file anywhere.
+
+If something goes wrong:
+
+- **`cargo` isn't recognized:** close the terminal and open a new one, so it notices that Rust was installed.
+- **`link.exe` not found:** the C++ tools from step 1 are missing.
+- **Access is denied for `a2look.exe`:** it's still running. Close it and build again.
+
+To run the tests, use `cargo test`.
+
+A program you build has the folder names of your PC in it, and those often include your Windows user name. Keep that in mind if you want to share it.
 
 ## Help out
 
