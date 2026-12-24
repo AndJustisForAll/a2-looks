@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use a2look::menus::Menu;
+use a2look::names;
 use a2look::places::Place;
 use a2look::record::{News, Screen, record};
 use a2look::reader::{Page, Reader, Rgb, Value, key};
@@ -196,7 +197,10 @@ fn replay(name: &str, size: Option<(u32, u32)>) {
     assert!(skipped.is_empty(), "{skipped:#?}");
     let all: Vec<String> = session.items.values().map(|e| e.to_string()).collect();
     assert!(wrong.is_empty(), "{}\nall:\n{}", wrong.join("\n"), all.join("\n"));
-    assert!(!all.iter().any(|n| n.contains("asic") && !n.contains("Basic")), "{}", all.join("\n"));
+    // Every name is one of the game's, as far as those are known.
+    let made_up = |k: &&(Place, String, String)| names::on(&k.0).is_some_and(|n| n.section(&k.2).is_none());
+    let made_up: Vec<_> = session.items.keys().filter(made_up).collect();
+    assert!(made_up.is_empty(), "{made_up:#?}");
 }
 
 #[test]
@@ -424,7 +428,9 @@ fn an_old_page_under_a_new_icon() {
         assert!(all.iter().any(|e| e.starts_with("Face / Face Type / Ears / Ears / Earlobe Length")), "{all:#?}");
         assert!(!all.iter().any(|e| e.starts_with("Face / Face Type / Shape") && e.contains("Ear")), "{all:#?}");
         assert!(all.iter().any(|e| e.starts_with("Face / Face Type / Shape / Cheeks / Cheek")), "{all:#?}");
-        assert!(session.warnings().is_empty(), "{:#?}", session.warnings());
+        // These pictures only show a part of each page.
+        let warnings: Vec<_> = session.warnings().into_iter().filter(|w| !w.contains("never in view")).collect();
+        assert!(warnings.is_empty(), "{warnings:#?}");
     };
     run(&[&ears, &late, &shape]);
     run(&[&ears, &late, &late, &late, &shape, &ears]);
@@ -532,19 +538,60 @@ impl Makeup {
                 }
             }
         }
-        for ((on, section, name), e) in left {
-            // It isn't known as long as its heading was never seen.
-            // A name that's cut off by the edge can have a few wrong letters until it's seen whole.
-            let page = mock::MAKEUP.iter().filter(|p| on.icon == Some(p.0) && on.small == p.1).flat_map(|p| p.2);
-            let off = |n: &str| n.len().abs_diff(name.len()) * 9 + n.chars().zip(name.chars()).filter(|(a, b)| a != b).count();
-            let mut real = page.flat_map(|s| s.1.iter().map(move |n| (key(s.0), n))).filter(|(s, n)| {
-                (section.is_empty() || *s == section) && off(&key(n)) <= 4 && (section.is_empty() || key(n) != name)
-            });
-            let right = real.any(|(_, n)| a2look::session::same(&e.value, &self.want[n]));
-            (if right || e.check.is_some() { &mut missing } else { &mut wrong }).push(format!("made up: {e}"));
+        for e in left.values() {
+            // Not even a name that's cut off by the edge, as the game's names are known.
+            (if e.check.is_some() { &mut missing } else { &mut wrong }).push(format!("made up: {e}"));
         }
         (wrong, missing)
     }
+}
+
+/// "Eyeshadow Intensity" was once saved as "Lyesnauuw ensity", as the edge of the list hid a part of it.
+#[test]
+fn names_half_hidden_by_the_edge() {
+    let (icon, small, page) = mock::MAKEUP[3];
+    let game = Rgb([48, 13, 23]);
+    let value = |(i, name): (usize, &&'static str)| {
+        let value = match name.chars().next() {
+            Some('#') => Value::Grid { x: 20, y: 40 },
+            Some('@') => Value::Color { game, web: game.to_web(), hsb: Some(game.hsb()) },
+            Some('%') => Value::Pick { pick: 2 },
+            _ => Value::Number(11 + 4 * i as i32),
+        };
+        (*name, value)
+    };
+    let want: Values = page.iter().flat_map(|s| s.1).enumerate().map(value).collect();
+    // Eyeshadow Intensity, Gloss and Reflection go by, and Eyeshadow Detail Color.
+    let views: Vec<i32> = (640..=800).chain(1955..=1990).step_by(3).collect();
+    let menu = |open, n| Menu { open: Some(open), icons: vec![image::RgbImage::new(4, 4); n], tip: None };
+    let look = |scroll: i32, reader: &mut Reader| {
+        reader.reset(); // or it depends on the view before
+        let mut seen = reader.read(&mock::draw(&want, page, scroll, 1920, 1080, false).0).unwrap();
+        (seen.tab, seen.column, seen.row) = (Some("Style".into()), Some(menu(icon, 7)), small.map(|s| menu(s, 2)));
+        let mut session = Session::default();
+        session.add(&seen, Frame::Held);
+        let real = |k: &str| want.iter().find(|w| key(w.0) == k).map(|w| w.1);
+        let wrong = |(k, e): (&(Place, String, String), &a2look::session::Entry)| {
+            let right = real(&k.2).is_some_and(|v| e.check.is_some() || a2look::session::same(v, &e.value));
+            (!right).then(|| format!("{scroll}: {e}"))
+        };
+        let misread = seen.rows.iter().filter(|r| real(&key(&r.label)).is_none()).count();
+        (session.items.iter().filter_map(wrong).collect::<Vec<_>>(), misread)
+    };
+    let (wrong, misread): (Vec<_>, Vec<_>) = std::thread::scope(|s| {
+        let look = &look;
+        let some = |views: Vec<i32>| {
+            s.spawn(move || {
+                let mut reader = Reader::new().unwrap();
+                views.into_iter().map(|v| look(v, &mut reader)).collect::<Vec<_>>()
+            })
+        };
+        let running: Vec<_> = views.chunks(views.len().div_ceil(8)).map(|v| some(v.to_vec())).collect();
+        running.into_iter().flat_map(|r| r.join().unwrap()).unzip()
+    });
+    let wrong = wrong.concat();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(misread.iter().sum::<usize>() > 0, "no name was ever misread, so this checks nothing");
 }
 
 /// Another program's window over the game, with text and bars like settings.

@@ -5,6 +5,7 @@
 use crate::cv::Gray;
 use crate::lists::{BOTTOM, PANEL, TOP};
 use crate::menus::SPAN;
+use crate::names::apart;
 use crate::reader::{Mark, key};
 
 /// How many pixels go into one spot of a row.
@@ -494,17 +495,7 @@ fn alike(a: &str, b: &str) -> bool {
     if long.len() - short.len() > 3 {
         return false;
     }
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut corner = row[0];
-        row[0] = i + 1;
-        for (j, y) in b.iter().enumerate() {
-            let changed = corner + (x != y) as usize;
-            corner = row[j + 1];
-            row[j + 1] = changed.min(corner + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()] * 100 <= long.len() * 35
+    apart(&a, &b) * 100 <= long.len() * 35
 }
 
 #[cfg(test)]

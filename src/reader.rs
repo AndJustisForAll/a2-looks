@@ -197,12 +197,19 @@ pub struct Row {
     pub picked: Option<Picked>,
     /// For a choice with ticks, everything there is to choose from.
     pub options: Vec<String>,
+    /// The edge of the list may hide a part of its name.
+    pub cut_off: bool,
     pub(crate) text: Text,
     /// From the start of its name to the end of its number.
     span: (i32, i32),
 }
 
 impl Row {
+    /// Whether its name could be read without doubt.
+    pub fn is_clear(&self) -> bool {
+        self.text.score >= 0.95
+    }
+
     /// What's picked in a list. Only the session knows how far that list is scrolled.
     pub fn of_list(label: &str, section: Option<String>, pick: u32, y: i32, picked: Picked) -> Self {
         Self {
@@ -214,6 +221,7 @@ impl Row {
             y,
             picked: Some(picked),
             options: Vec::new(),
+            cut_off: false,
             text: Text { text: label.into(), score: 1.0, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
             span: (0, 0),
         }
@@ -242,6 +250,7 @@ impl Row {
             y: 0,
             picked: None,
             options: Vec::new(),
+            cut_off: false,
             text,
             span: (0, 0),
         }
@@ -836,10 +845,10 @@ impl Reader {
             && still(regions, before, &gray)
         {
             // The character can move while the panels don't.
-            return Ok(Page { view: view(img, &gray), ..page.clone() });
+            return Ok(Page { view: view(img), ..page.clone() });
         }
         let page = self.read_new(original, img, &gray)?;
-        let view = view(img, &gray);
+        let view = view(img);
         self.last = Some((gray, page.clone()));
         Ok(Page { view, ..page })
     }
@@ -1001,6 +1010,7 @@ impl Reader {
                 y: f.bar.y,
                 picked: None,
                 options: Vec::new(),
+                cut_off: false,
                 text: label.clone(),
                 span: (label.x0 as i32, f.bar.x1 + 75),
             });
@@ -1022,6 +1032,7 @@ impl Reader {
                 y: g.cy,
                 picked: None,
                 options: Vec::new(),
+                cut_off: false,
                 text: label.clone(),
                 span: (label.x0 as i32, (cx + g.half) as i32 + 30),
             });
@@ -1046,6 +1057,7 @@ impl Reader {
                 y: strip.y,
                 picked: None,
                 options: Vec::new(),
+                cut_off: false,
                 text: label.clone(),
                 span: (label.x0 as i32, strip.x1),
             });
@@ -1122,6 +1134,7 @@ impl Reader {
                 y: group[0].y + 8,
                 picked: None,
                 options: if names.len() > 1 { names.into_iter().map(|n| n.0).collect() } else { Vec::new() },
+                cut_off: false,
                 span: (panel as i32, panel as i32 + menus::SPAN),
                 text,
             });
@@ -1193,6 +1206,7 @@ impl Reader {
                 && top.text.score < 0.95
             {
                 top.check.get_or_insert("its name may be cut off by the edge of the list".into());
+                top.cut_off = true;
             }
         }
         // Another program's window can lie over the game, and its text can pass for a setting. Ours
@@ -1393,31 +1407,17 @@ impl Reader {
     }
 }
 
-/// The character, below the tabs and above the buttons. Where they stand depends on the shape of
-/// the window: on a wide one it's a bit left of the middle. So it goes by where the detail is,
-/// as the background is smooth.
-fn view(img: &RgbImage, gray: &Gray) -> Option<RgbImage> {
+/// The character, below the tabs and above the buttons. The game puts them a bit left of the
+/// middle of the window, 60 to 115 pixels depending on the camera, whatever they wear. Going by
+/// what's in the picture instead doesn't work: wings on one side pull it away from the face.
+fn view(img: &RgbImage) -> Option<RgbImage> {
     // Between the left panel and the icons beside the right one.
     let (from, to) = (490, img.width() as i32 - 536);
     let half = 420.min((to - from) / 2);
     if half < 200 || img.height() < 990 {
         return None;
     }
-    let mut detail = vec![0u32; (to - from) as usize];
-    for y in (130..980).step_by(3) {
-        let row = &gray.row(y)[from as usize..to as usize];
-        for (d, pair) in detail.iter_mut().zip(row.windows(3)) {
-            *d += (pair[0].abs_diff(pair[2]) > 6) as u32;
-        }
-    }
-    let all: u32 = detail.iter().sum();
-    let mut left = 0;
-    let middle = detail.iter().position(|d| {
-        left += d;
-        left * 2 >= all
-    })?;
-    // In steps, so that breathing doesn't move the picture.
-    let x = (from + (middle as i32 + 12) / 24 * 24).clamp(from + half, to - half);
+    let x = (img.width() as i32 / 2 - 85).clamp(from + half, to - half);
     cv::crop(img, x - half, 116, x + half, 990)
 }
 
@@ -1505,6 +1505,26 @@ fn open_tab(gray: &Gray, texts: &[Text]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wings_dont_move_the_picture() {
+        for width in [3840, 2520, 1920] {
+            let mut img = RgbImage::from_pixel(width, 1080, image::Rgb([10, 14, 40]));
+            let face = width / 2 - 85;
+            // Feathers on the right only, and a face.
+            for (x, y, p) in img.enumerate_pixels_mut() {
+                if x > width / 2 + 100 && x < width - 540 && x / 3 % 2 == 0 {
+                    *p = image::Rgb([200, 200, 210]);
+                } else if x.abs_diff(face) < 5 && y.abs_diff(500) < 5 {
+                    *p = image::Rgb([255, 0, 0]);
+                }
+            }
+            let view = view(&img).unwrap();
+            let red = view.enumerate_pixels().filter(|p| p.2.0 == [255, 0, 0]);
+            let at = red.map(|p| p.0).max().unwrap();
+            assert!(at.abs_diff(view.width() / 2) < 40, "{width}: {at} of {}", view.width());
+        }
+    }
 
     #[test]
     fn numbers() {

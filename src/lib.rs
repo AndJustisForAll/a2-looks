@@ -4,6 +4,7 @@
 pub mod cv;
 pub mod lists;
 pub mod menus;
+pub mod names;
 pub mod ocr;
 pub mod outline;
 pub mod page;

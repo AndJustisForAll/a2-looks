@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::lists::{ACROSS, Known, Picked, difference, lists_for};
 use crate::places::{Place, Places, SavedMenus, numbered};
+use crate::names::{self, PIECE};
 use crate::outline::{Branch, Leaf};
 use crate::reader::{NamedList, Page, Row, Side, Value, key};
 use crate::scroll::{Panel, Spot, Views};
@@ -126,6 +127,8 @@ pub struct Session {
     lists: Vec<Seen>,
     /// Scrolled pages of lists that couldn't be placed yet, with where they are.
     loose: Vec<(Place, NamedList)>,
+    /// What was read with half a name.
+    pieces: IndexMap<Key, Entry>,
 }
 
 struct View {
@@ -146,6 +149,11 @@ fn view_of(on: &Place) -> Option<&'static str> {
         ("Body Shape", ..) => Some("Body Shape"),
         _ => None,
     }
+}
+
+/// Whether the game has a setting with this name on this page.
+fn is_known(k: &Key) -> bool {
+    names::on(&k.0).is_some_and(|n| n.section(&k.2).is_some())
 }
 
 fn one_letter_off(a: &str, b: &str) -> bool {
@@ -178,6 +186,7 @@ struct Seen {
 const LOOSE_KEPT: usize = 40;
 const NO_VALUE: &str = "its name was in view, but its value wasn't: scroll until all of it shows";
 const SKIPPED: &str = "a part of this page was scrolled past too fast to read: scroll slowly";
+const NOT_SEEN: &str = "never in view, so scroll down to the bottom of the page";
 const NOT_OPENED: &str = "nothing was read on this page: open it too";
 const NO_HSB: &str = "H, S and B were out of view";
 const NOT_COUNTED: &str = "its number isn't known: scroll the list to the top, then slowly down to it";
@@ -220,6 +229,7 @@ impl Default for Session {
             last_view: None,
             lists: Vec::new(),
             loose: Vec::new(),
+            pieces: IndexMap::new(),
         }
     }
 }
@@ -257,6 +267,9 @@ impl Session {
             return Vec::new();
         }
         self.look_at(&on, page);
+        let names = names::on(&on);
+        let corrected = names.map(|n| n.correct(page));
+        let page = corrected.as_ref().unwrap_or(page);
         let passing = frame == Frame::Passing;
         let top = self.note_scrolling(&on, page, twice);
         if frame != Frame::Alone
@@ -277,13 +290,19 @@ impl Session {
             let y = if list { mark().unwrap_or(r.y) } else { r.text.y1 as i32 };
             let spot = top.down(y);
             // Lists can take each other's place, like the tattoos of each body part.
-            if !list && let Some(name) = views.name_at(spot, &r.label) {
+            let known = names.is_some_and(|n| n.section(&key(&r.label)).is_some());
+            if !list && !known && let Some(name) = views.name_at(spot, &r.label) {
                 r.label = name.to_string();
             }
             r.section = views.heading_in(top, &page.marks, y, r.section.as_deref());
             spots.insert((r.y, key(&r.label)), spot);
         }
         self.carry_sections(&on, &mut rows);
+        for r in rows.iter_mut().filter(|r| r.side == Side::Right) {
+            if let Some(section) = names.and_then(|n| n.section(&key(&r.label))) {
+                r.section = Some(section.to_string()).filter(|s| !s.is_empty());
+            }
+        }
 
         let mut now: IndexMap<Key, Row> = IndexMap::new();
         let mut found_at = HashMap::new();
@@ -312,6 +331,19 @@ impl Session {
             if twice && !self.last.get(k).is_some_and(|v| same(v, &r.value) || uncounted && *v == r.value) {
                 continue;
             }
+            let entry = Entry {
+                tab: self.places.path(&k.0),
+                section: r.section.clone().unwrap_or_default(),
+                label: r.label.clone(),
+                value: r.value.clone(),
+                check: r.check.clone(),
+                picked: r.picked.clone(),
+                options: r.options.clone(),
+            };
+            if r.check.as_deref() == Some(PIECE) {
+                self.pieces.insert(k.clone(), entry);
+                continue;
+            }
             if let Some(old) = self.items.get_mut(k) {
                 if uncounted && same_look(&old.picked, &r.picked) {
                     continue; // still the one that's known already
@@ -334,15 +366,6 @@ impl Session {
                     continue;
                 }
             }
-            let entry = Entry {
-                tab: self.places.path(&k.0),
-                section: r.section.clone().unwrap_or_default(),
-                label: r.label.clone(),
-                value: r.value.clone(),
-                check: r.check.clone(),
-                picked: r.picked.clone(),
-                options: r.options.clone(),
-            };
             if self.items.contains_key(k) {
                 self.items.insert(k.clone(), entry.clone());
             } else {
@@ -354,6 +377,10 @@ impl Session {
                 self.items.shift_insert(i, k.clone(), entry.clone());
             }
             new.push(entry);
+            if is_known(k) {
+                // Read under another heading before its tab was known. There's only one on the page.
+                self.items.retain(|i, _| i == k || (&i.0, &i.2) != (&k.0, &k.2) || i.1.is_empty());
+            }
             if !k.1.is_empty() {
                 // The same slider first seen without its heading.
                 if let Some(before) = self.items.shift_remove(&(k.0.clone(), String::new(), k.2.clone())) {
@@ -384,7 +411,9 @@ impl Session {
         let mut now = Vec::new();
         for (name, y) in page.names.iter().filter(presets) {
             let spot = top.map(|t| t.down(*y));
-            let heading = top.and_then(|t| self.scrolled.get(on)?.heading_in(t, &page.marks, *y, None));
+            let known = names::on(on).and_then(|n| n.section(&key(name)));
+            let heading = || top.and_then(|t| self.scrolled.get(on)?.heading_in(t, &page.marks, *y, None));
+            let heading = known.map(Into::into).or_else(heading);
             let last = (on.clone(), key(name));
             if !twice || self.last_names.contains(&last) {
                 let k = (on.clone(), key(heading.as_deref().unwrap_or("")), last.1.clone());
@@ -510,6 +539,9 @@ impl Session {
     fn correct_names(&mut self, on: &Place) {
         let Some(views) = self.scrolled.get(on) else { return };
         let better = |k: &Key, name: &str, section: &str, spot: Option<&Spot>, list: bool| {
+            if is_known(k) {
+                return None;
+            }
             let spot = *spot?;
             let name = views.name_at(spot, name).filter(|_| !list).unwrap_or(name).to_string();
             let section = views.heading_above(spot).unwrap_or(section).to_string();
@@ -593,7 +625,9 @@ impl Session {
             None => true,
         };
         let read = |n: &Key| {
-            self.items.keys().any(|k| k.0 == n.0 && same(&k.2, &n.2) && there(n, self.items_at.get(k)))
+            // There's only one with this name on the page.
+            is_known(n) && self.items.keys().any(|k| k.0 == n.0 && k.2 == n.2)
+                || self.items.keys().any(|k| k.0 == n.0 && same(&k.2, &n.2) && there(n, self.items_at.get(k)))
         };
         let longer = |n: &Key| {
             let better = |k: &Key| k.0 == n.0 && k.2.len() > n.2.len() && same(&k.2, &n.2);
@@ -608,6 +642,48 @@ impl Session {
     fn is_of_another_page(&self, k: &Key) -> bool {
         let mut read = self.items.keys().filter(|i| i.2 == k.2).peekable();
         read.peek().is_some() && read.all(|i| i.0 != k.0)
+    }
+
+    /// The settings that a page always has and that were never seen on it, as (page, heading, name).
+    fn unseen(&self) -> Vec<(Key, &'static str)> {
+        let everywhere = self.items.keys().map(|k| k.2.as_str()).collect();
+        let named: HashSet<&Key> = self.without_value().into_iter().map(|n| n.0).collect();
+        let mut places: Vec<&Place> = self.items.keys().map(|k| &k.0).collect();
+        places.sort_by_key(|p| self.places.order(p));
+        places.dedup();
+        let mut out = Vec::new();
+        for place in places {
+            let Some(names) = names::on(place) else { continue };
+            let here: Vec<_> = self.items.iter().filter(|i| i.0.0 == *place).map(|(k, e)| (k.2.as_str(), &e.value)).collect();
+            for name in names.unseen(&here, &everywhere) {
+                let label = key(name);
+                let k = (place.clone(), key(names.section(&label).unwrap_or("")), label);
+                // Without its list, it does nothing in the game either.
+                if !named.iter().any(|n| (&n.0, &n.2) == (&k.0, &k.2)) && !self.is_unused(&k) {
+                    out.push((k, name));
+                }
+            }
+        }
+        out
+    }
+
+    /// The same, one line for each page.
+    fn never_seen(&self) -> Vec<String> {
+        let mut pages: IndexMap<Place, Vec<&str>> = IndexMap::new();
+        for (k, name) in self.unseen() {
+            pages.entry(k.0).or_default().push(name);
+        }
+        pages.iter().map(|(p, names)| format!("{}: {NOT_SEEN}: {}", self.places.path(p), names.join(", "))).collect()
+    }
+
+    /// What was read with half a name, and isn't one of the settings on its page read once more.
+    fn lost_pieces(&self) -> impl Iterator<Item = (&Key, &Entry)> {
+        let read = |k: &Key, e: &Entry| self.items.iter().any(|(i, known)| i.0 == k.0 && same(&known.value, &e.value));
+        self.pieces.iter().filter(move |(k, e)| !read(k, e))
+    }
+
+    fn unnamed(&self) -> impl Iterator<Item = String> {
+        self.lost_pieces().map(|(k, e)| format!("{} / \"{}\", {}: {PIECE}", self.places.path(&k.0), e.label, e.value))
     }
 
     /// The same, as "Place / name".
@@ -657,6 +733,15 @@ impl Session {
             let leaf = Leaf { name: name.clone(), value: None, doubt: Some(NO_VALUE.into()), unused: false };
             pages.entry(k.0.clone()).or_default().push((at(k, &self.names_at), section.unwrap_or(""), leaf));
         }
+        for (k, name) in self.unseen() {
+            let section = names::on(&k.0).and_then(|n| n.section(&k.2)).unwrap_or("");
+            let leaf = Leaf { name: name.into(), value: None, doubt: Some(NOT_SEEN.into()), unused: false };
+            pages.entry(k.0).or_default().push((None, section, leaf));
+        }
+        for (k, e) in self.lost_pieces() {
+            let leaf = Leaf { name: e.label.clone(), value: Some(e.value.to_string()), doubt: e.check.clone(), unused: false };
+            pages.entry(k.0.clone()).or_default().push((None, &e.section, leaf));
+        }
         let mut places: Vec<Place> = pages.keys().chain(self.scrolled.keys()).cloned().collect();
         places.extend(self.places.pages());
         places.sort_by_key(|p| self.places.order(p));
@@ -673,6 +758,17 @@ impl Session {
                 before = *l.0.get_or_insert(before);
             }
             lines.sort_by_key(|l| l.0);
+            if let Some(names) = names::on(&p) {
+                // What isn't known stays behind the one before it, again.
+                let mut before = 0;
+                let mut placed = Vec::new();
+                for l in lines {
+                    before = names.index(&key(&l.2.name)).unwrap_or(before);
+                    placed.push((before, l));
+                }
+                placed.sort_by_key(|l| l.0);
+                lines = placed.into_iter().map(|l| l.1).collect();
+            }
             for (_, section, leaf) in lines {
                 // Some pages have one heading, the same as their name.
                 let own = section.is_empty() || key(section) == key(&page.name);
@@ -686,7 +782,9 @@ impl Session {
     /// What may have been cut off, or needs a look for another reason. Empty when all is well.
     pub fn warnings(&self) -> Vec<String> {
         let mut out: Vec<String> = self.not_opened().chain(self.skipped()).collect();
+        out.extend(self.never_seen());
         out.extend(self.named_without_value());
+        out.extend(self.unnamed());
         for e in self.items.values() {
             let name = [&e.tab, &e.section, &e.label].into_iter().filter(|p| !p.is_empty());
             let name = name.map(String::as_str).collect::<Vec<_>>().join(" / ");
@@ -887,7 +985,9 @@ impl Session {
                 })
                 .chain(self.not_opened())
                 .chain(self.skipped())
+                .chain(self.never_seen())
                 .chain(self.named_without_value())
+                .chain(self.unnamed())
                 .collect(),
         }
     }
@@ -1272,6 +1372,83 @@ mod tests {
         let left = ["Contour Shape", "Hip Size"].map(|n| format!("Style / {n}: {NO_VALUE}"));
         assert_eq!(s.warnings(), left);
         assert_eq!(s.to_look("").check_these, left);
+    }
+
+    /// A page behind an icon of a tab, and a small icon if there are any.
+    fn page_at(tab: &str, icon: (usize, usize), small: Option<(usize, usize)>, rows: &[(&str, Value)]) -> Page {
+        let menu = |(open, n)| crate::menus::Menu { open: Some(open), icons: vec![RgbImage::new(4, 4); n], tip: None };
+        let rows = rows.iter().map(|(name, v)| Row::made_up(None, name, v.clone(), None)).collect();
+        Page { rows, column: Some(menu(icon)), row: small.map(menu), ..page(Some(tab), &[]) }
+    }
+
+    /// "Eyeshadow Intensity", half hidden by the edge of the list, was saved as "Lyesnauuw ensity".
+    #[test]
+    fn half_a_name_is_no_setting() {
+        let number = Value::Number;
+        let see = |s: &mut Session, rows: &[(&str, Value)], cut: bool| {
+            let mut p = page_at("Style", (2, 7), Some((1, 2)), rows);
+            p.rows[0].cut_off = cut;
+            if cut {
+                p.rows[0].check = Some("its name may be cut off by the edge of the list".into());
+            }
+            s.add(&p, Frame::Held);
+        };
+        let about = |s: &Session| s.warnings().into_iter().filter(|w| w.contains('"')).collect::<Vec<_>>();
+        let mut s = Session::default();
+        see(&mut s, &[("Lyesnauuw ensity", number(70)), ("Eyeshadow Gloss", number(50))], true);
+        // Its value isn't known from anywhere else yet.
+        assert_eq!(about(&s), [format!("Style / Eyes / Eyeshadow / \"Lyesnauuw ensity\", 70: {PIECE}")]);
+        assert_eq!(s.to_look("").check_these, s.warnings());
+        assert_eq!(values(&s), ["Style / Eyes / Eyeshadow / Base / Eyeshadow Gloss: 50"]);
+        see(&mut s, &[("Eyeshadow Intensity", number(70)), ("Eyeshadow Gloss", number(50))], false);
+        assert!(about(&s).is_empty());
+        // Neither cut off nor misread, but it could be any of them.
+        see(&mut s, &[("Eyeshadow", number(50)), ("Eyesnagow Detait intensity", number(81))], false);
+        assert!(about(&s).is_empty());
+        let names: Vec<_> = s.items.values().map(|e| (e.section.as_str(), e.label.as_str())).collect();
+        let base = [("Base", "Eyeshadow Intensity"), ("Base", "Eyeshadow Gloss")];
+        assert_eq!(names[..2], base);
+        assert_eq!(names[2..], [("Eyeshadow Detail", "Eyeshadow Detail Intensity")]);
+        // One the list doesn't have is a setting like any other.
+        see(&mut s, &[("Eyeshadow Sparkle", number(3))], false);
+        assert_eq!(s.items.len(), 4);
+    }
+
+    /// The end of a page that was never scrolled to has no names that went by, so nothing told of it.
+    #[test]
+    fn settings_that_were_never_in_view_are_named() {
+        let number = Value::Number;
+        let mut s = Session::default();
+        let names = ["Size", "Intensity", "Position", "Gloss"].map(|n| format!("Eyebrow {n}"));
+        let rows: Vec<_> = names.iter().map(|n| (n.as_str(), number(25))).collect();
+        s.add(&page_at("Face", (2, 6), Some((1, 3)), &rows), Frame::Held);
+        let missing = |s: &Session| s.warnings().into_iter().filter(|w| w.contains(NOT_SEEN)).collect::<Vec<_>>();
+        let line = format!("Face / Eyes / Eyebrows: {NOT_SEEN}: Eyebrow Shape, Eyebrow Color, Eyebrow Angle");
+        assert!(s.to_look("").check_these.contains(&line));
+        assert_eq!(missing(&s), [line]);
+        let tree = s.outline().at(["Face", "Eyes", "Eyebrows", "Eyebrow"].map(Into::into)).clone();
+        let shown: Vec<_> = tree.leaves.iter().map(|l| (l.name.as_str(), l.doubt.is_some())).collect();
+        let want = [("Shape", true), ("Size", false), ("Color", true), ("Intensity", false), ("Position", false), ("Gloss", false), ("Angle", true)];
+        assert_eq!(shown, want.map(|(n, d)| (format!("Eyebrow {n}"), d)).each_ref().map(|(n, d)| (n.as_str(), *d)));
+        let rest = ["Eyebrow Shape", "Eyebrow Color", "Eyebrow Angle"].map(|n| (n, number(1)));
+        s.add(&page_at("Face", (2, 6), Some((1, 3)), &rest), Frame::Held);
+        assert!(missing(&s).is_empty());
+
+        // Only one kind of character has these.
+        let arms = |thick: &str| {
+            let mut s = Session::default();
+            s.add(&page_at("Body Shape", (2, 5), None, &[(thick, number(50)), ("Hand Size", number(5))]), Frame::Held);
+            missing(&s).concat()
+        };
+        assert!(arms("Triceps Thickness").contains("Biceps Thickness") && !arms("Triceps Thickness").contains("Lower Arm Th"));
+        assert!(arms("Upper Arm Thickness").contains("Lower Arm Thickness") && !arms("Upper Arm Thickness").contains("Biceps"));
+        let unsure = arms("Finger Length");
+        assert!(unsure.contains("Overall Arm Thickness") && !unsure.contains("Lower Arm Th") && !unsure.contains("Triceps"));
+        // And what comes with this choice was never seen, so nothing is said about it.
+        let mut s = Session::default();
+        let iris = [("Custom Iris", Value::Choice("Asymmetrical".into())), ("Basic Iris Size", number(5))];
+        s.add(&page_at("Face", (3, 6), Some((0, 3)), &iris), Frame::Held);
+        assert!(missing(&s).is_empty());
     }
 
     #[test]

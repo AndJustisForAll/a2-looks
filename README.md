@@ -112,6 +112,7 @@ Forks and pull requests are welcome. Please keep to these rules:
 | `src/screen.rs` | Finds the game's window and copies the picture. Everything that deals with Windows is here |
 | `src/reader.rs`, `src/ocr.rs`, `src/lists.rs`, `src/menus.rs` | Turn one picture into settings |
 | `src/record.rs`, `src/scroll.rs`, `src/session.rs` | Put many pictures together into one character |
+| `src/names.rs` | The settings the game has on each page. If the game adds or renames one, change it here |
 | `src/page.rs`, `src/page.html` | The saved page |
 
 ## License

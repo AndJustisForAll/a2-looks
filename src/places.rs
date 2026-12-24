@@ -62,8 +62,7 @@ const NAMES: [(&str, &[Named]); 4] = [
             ("Facial Hair", &[]),
         ],
     ),
-    // Only the first of these names is the game's. The others say what's on the page.
-    ("Body Shape", &[("Preset", &[]), ("Body", &[]), ("Arms", &[]), ("Torso", &[]), ("Legs", &[])]),
+    ("Body Shape", &[("Preset", &[]), ("Body/Head", &[]), ("Arms", &[]), ("Body", &[]), ("Lower Body", &[])]),
 ];
 
 fn known_name(tab: &str, icon: Option<usize>, small: Option<usize>) -> Option<&'static str> {
